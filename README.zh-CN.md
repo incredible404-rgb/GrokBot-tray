@@ -23,7 +23,7 @@
 
 ### 下载预编译版本
 
-1. 从 [GitHub Releases](https://github.com/incredible404-rgb/grok-tray/releases) 下载 `GrokTray-v1.0.0-win-x64.zip`。
+1. 从 [GitHub Releases](https://github.com/incredible404-rgb/grok-tray/releases) 下载最新的 `GrokTray-v*-win-x64.zip`。
 2. 解压到固定目录（如 `%LOCALAPPDATA%\Programs\GrokTray`）。
 3. 运行 `GrokTray.exe`。
 

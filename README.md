@@ -23,7 +23,7 @@ A tray mode for xAI's Grok Bot desktop app on Windows. On Windows, Grok Bot has 
 
 ### Download prebuilt binary
 
-1. Download `GrokTray-v1.0.0-win-x64.zip` from [GitHub Releases](https://github.com/incredible404-rgb/grok-tray/releases).
+1. Download the latest `GrokTray-v*-win-x64.zip` from [GitHub Releases](https://github.com/incredible404-rgb/grok-tray/releases).
 2. Extract the archive to a permanent directory (e.g. `%LOCALAPPDATA%\Programs\GrokTray`).
 3. Run `GrokTray.exe`.
 
