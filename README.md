@@ -44,7 +44,7 @@ This produces `GrokTray.exe` and `GrokTray.exe.config` next to the script. If Gr
 ### Tray Actions and Shortcuts
 
 - **Single click tray icon**: Toggle window visibility or launch Grok Bot if not running.
-- **✕ / Alt+F4 / Ctrl+W**: Hide the window to the tray. ✕ and Alt+F4 share one menu switch; Ctrl+W has its own.
+- **✕ / Alt+F4 / Ctrl+W**: Hide the window to the tray. ✕ and Alt+F4 share the menu switch **Hide to tray on close (don't quit)**; Ctrl+W has its own.
 - **Ctrl+Q**: Quit Grok Bot directly.
 - **Re-running GrokTray.exe**: Activates and focuses the existing Grok Bot window rather than opening a second tray instance.
 

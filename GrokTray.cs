@@ -291,7 +291,8 @@ internal static class Strings
     internal static string HideToTray { get { return zh ? "隐藏到托盘" : "Hide to tray"; } }
     internal static string FreeMemoryNow { get { return zh ? "立即释放 Grok Bot 内存" : "Free Grok Bot memory now"; } }
     internal static string MinimizeToTray { get { return zh ? "最小化时隐藏到托盘" : "Hide to tray when minimized"; } }
-    internal static string CloseToTray { get { return zh ? "点关闭(✕/Alt+F4)时隐藏到托盘" : "Hide to tray on close (✕ / Alt+F4)"; } }
+    internal static string CloseToTray { get { return zh ? "关闭窗口时隐藏到托盘（不退出）" : "Hide to tray on close (don't quit)"; } }
+    internal static string CloseToTrayTip { get { return zh ? "包括点窗口右上角的 ✕ 和按 Alt+F4；Ctrl+Q 仍会真正退出" : "Covers the ✕ button and Alt+F4. Ctrl+Q still quits."; } }
     internal static string CtrlWToTray { get { return zh ? "Ctrl+W 也隐藏到托盘" : "Also hide on Ctrl+W"; } }
     internal static string TrimAfter(int minutes) { return zh ? "隐藏 " + minutes + " 分钟后释放 Grok Bot 内存" : "Free memory after " + minutes + " min hidden"; }
     internal static string AutoStart { get { return zh ? "开机自启（静默启动到托盘）" : "Start at login (hidden in tray)"; } }
@@ -497,7 +498,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(new ToolStripMenuItem(Strings.FreeMemoryNow, null, delegate { TrimBot(); ScheduleSelfTrim(1); }));
         menu.Items.Add(new ToolStripSeparator());
         AddSetting(Strings.MinimizeToTray, settings.Minimize, delegate(bool v) { settings.Minimize = v; });
-        AddSetting(Strings.CloseToTray, settings.Close, delegate(bool v) { settings.Close = v; });
+        AddSetting(Strings.CloseToTray, settings.Close, delegate(bool v) { settings.Close = v; }).ToolTipText = Strings.CloseToTrayTip;
+        menu.ShowItemToolTips = true;
         AddSetting(Strings.CtrlWToTray, settings.CtrlW, delegate(bool v) { settings.CtrlW = v; });
         int trimMinutes = settings.TrimAfterMinutes > 0 ? settings.TrimAfterMinutes : 10;
         AddSetting(Strings.TrimAfter(trimMinutes), settings.TrimAfterMinutes > 0, delegate(bool v) { settings.TrimAfterMinutes = v ? trimMinutes : 0; ArmBotTrim(); });
@@ -528,11 +530,12 @@ internal sealed class TrayContext : ApplicationContext
             }
         return yahei ? "Microsoft YaHei UI" : segoe ? "Segoe UI" : SystemFonts.MenuFont.FontFamily.Name;
     }
-    private void AddSetting(string text, bool value, Action<bool> set)
+    private ToolStripMenuItem AddSetting(string text, bool value, Action<bool> set)
     {
         ToolStripMenuItem item = new ToolStripMenuItem(text) { Checked = value, CheckOnClick = true };
         item.CheckedChanged += delegate { set(item.Checked); settings.Save(); UpdateState(); };
         menu.Items.Add(item);
+        return item;
     }
     private static bool IsAutoStart()
     {

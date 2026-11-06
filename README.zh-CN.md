@@ -44,7 +44,7 @@ pwsh -NoProfile -File .\build.ps1
 ### 托盘操作与快捷键
 
 - **单击托盘图标**：切换窗口显隐；未运行时启动 Grok Bot。
-- **✕ / Alt+F4 / Ctrl+W**：隐藏窗口到托盘。✕ 与 Alt+F4 在菜单里共用一个开关，Ctrl+W 单独一个开关。
+- **✕ / Alt+F4 / Ctrl+W**：隐藏窗口到托盘。✕ 与 Alt+F4 共用菜单里的 **关闭窗口时隐藏到托盘（不退出）** 开关，Ctrl+W 单独一个开关。
 - **Ctrl+Q**：直接退出 Grok Bot。
 - **再次运行 GrokTray.exe**：直接唤出并前置已有的 Grok Bot 窗口，不会启动第二个托盘图标。
 
