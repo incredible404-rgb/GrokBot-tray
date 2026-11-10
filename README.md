@@ -2,7 +2,7 @@
 
 中文 | [English](README.en.md)
 
-> **使用情景与用途**：在 Windows 上使用 xAI Grok Bot 桌面客户端、希望点关闭或最小化时缩到系统托盘后台常驻而非直接退出时使用——从外部为 Grok Bot 补齐系统托盘图标、开机静默隐藏与后台内存自动回收，不修改原程序文件。
+给 Windows 版 xAI Grok Bot 补上系统托盘：关窗或最小化时缩到托盘而不是退出，开机静默启动，隐藏久了自动回收内存。外置运行，不改 Grok Bot 的任何文件。
 
 **仅支持 Windows 10 / 11**（需要 .NET Framework 4.8，Windows 10 1903+ 与 Windows 11 自带）。已在 Windows 11 + Grok Bot 0.79.2 环境下验证。界面语言自动跟随系统（中文/英文）。
 
@@ -23,7 +23,7 @@
 
 ### 下载预编译版本
 
-1. 从 [GitHub Releases](https://github.com/incredible404-rgb/grok-tray/releases) 下载最新的 `GrokTray-v*-win-x64.zip`。
+1. 从 [GitHub Releases](https://github.com/incredible404-rgb/GrokBot-tray/releases) 下载最新的 `GrokTray-v*-win-x64.zip`。
 2. 解压到固定目录（如 `%LOCALAPPDATA%\Programs\GrokTray`）。
 3. 运行 `GrokTray.exe`。
 

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | English
 
-> **When & Why to Use**: For Windows users of xAI's Grok Bot desktop app who want it to stay in the system tray instead of quitting on close—an external companion that adds close/minimize to tray, silent login autostart, and automatic background memory trimming without modifying app files.
+A system tray companion for xAI's Grok Bot on Windows: close or minimize sends it to the tray instead of quitting, it can start silently at login, and it frees memory while hidden. It runs alongside Grok Bot and never modifies its files.
 
 **Windows 10 / 11 only** (.NET Framework 4.8 required, included with Windows 10 1903+ and Windows 11). Tested on Windows 11 with Grok Bot 0.79.2. UI language automatically matches the system language (English / Chinese).
 
@@ -23,7 +23,7 @@
 
 ### Download prebuilt binary
 
-1. Download the latest `GrokTray-v*-win-x64.zip` from [GitHub Releases](https://github.com/incredible404-rgb/grok-tray/releases).
+1. Download the latest `GrokTray-v*-win-x64.zip` from [GitHub Releases](https://github.com/incredible404-rgb/GrokBot-tray/releases).
 2. Extract the archive to a permanent directory (e.g. `%LOCALAPPDATA%\Programs\GrokTray`).
 3. Run `GrokTray.exe`.
 
