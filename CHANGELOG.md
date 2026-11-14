@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-11-13
+
+### Added
+- Companion watch mode (`--watch`) and menu switch ("Auto-attach tray when Grok Bot starts"): waits silently with no tray icon or polling, and automatically shows the tray and attaches whenever Grok Bot starts.
+- `--exit-tray-only` flag for rebuild/update scripts to restart GrokTray without closing Grok Bot.
+
+### Changed
+- Coupled lifecycle: launching `GrokTray.exe` directly now starts Grok Bot if it is not running; "Exit tray and Grok Bot" and `--exit` now quit Grok Bot together with the tray, while "Quit Grok Bot" still quits only Grok Bot and keeps the tray icon.
+- Main window matching now uses case-insensitive title prefix matching (`Grok Bot*`) with exact-title tie-breaking for better resilience across Grok Bot updates.
+- Event-driven window discovery (`EVENT_OBJECT_SHOW` and `EVENT_OBJECT_NAMECHANGE` WinEvent hooks) replaces the 3-second polling loop while Grok Bot is closed.
+- CLI flags, `settings.ini` values, and login Run registry entries are parsed strictly into closed enums; invalid CLI arguments now exit with code `64`.
+
+### Removed
+- `--hide-on-start` CLI alias (use `--autostart`).
+
 ## [1.0.1] - 2026-11-05
 
 ### Changed

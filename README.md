@@ -2,22 +2,23 @@
 
 中文 | [English](README.en.md)
 
-给 Windows 版 xAI Grok Bot 补上系统托盘：关窗或最小化时缩到托盘而不是退出，开机静默启动，隐藏久了自动回收内存。外置运行，不改 Grok Bot 的任何文件。
+给 Windows 版 xAI Grok Bot 补上系统托盘：与 Grok Bot 双向伴随启停，关窗或最小化时缩到托盘而不是退出，隐藏久了自动回收内存。外置运行，不改 Grok Bot 的任何文件。
 
-**仅支持 Windows 10 / 11**（需要 .NET Framework 4.8，Windows 10 1903+ 与 Windows 11 自带）。已在 Windows 11 + Grok Bot 0.79.2 环境下验证。界面语言自动跟随系统（中文/英文）。
+**仅支持 Windows 10 / 11**（需要 .NET Framework 4.8，Windows 10 1903+ 与 Windows 11 自带）。已在 Windows 11 + Grok Bot 1.1.0 环境下验证。界面语言自动跟随系统（中文/英文）。
 
 ![托盘菜单](docs/menu-zh.png)
 
 ## 功能特性
 
+- **双向同生共死（单退 Bot 除外）**：直接启动 GrokTray 会自动拉起 Grok Bot；勾选“随 Grok Bot 自动挂载托盘”后，从任意入口打开 Grok Bot 时托盘会自动挂载；点击“退出托盘与 Grok Bot”会连同 Grok Bot 一并退出；点击“退出 Grok Bot”或按 Ctrl+Q 则只退出 Grok Bot、保留托盘图标。
 - **单击托盘图标**：Grok Bot 在最前面时隐藏；否则显示并前置；未运行时直接启动 Grok Bot。
 - **隐藏到托盘**：拦截窗口关闭按钮（✕）、Alt+F4 与 Ctrl+W，改为隐藏到托盘而非退出（Ctrl+Q 仍为真正退出）。
 - **点击最小化直接隐藏**：拦截最小化按钮直接隐藏，不播放系统最小化动画，再次打开更迅速；Win+↓ 等其他最小化方式同样会隐藏到托盘。
-- **右键托盘菜单**：顶部状态行（版本、运行状态、内存占用）、显示/隐藏、立即释放 Grok Bot 内存、各项拦截开关、开机自启、退出 Grok Bot 以及退出托盘程序。
+- **右键托盘菜单**：顶部状态行（版本、运行状态、内存占用）、显示/隐藏、立即释放 Grok Bot 内存、各项拦截开关、伴随挂载/开机自启、退出 Grok Bot 以及退出托盘与 Grok Bot。
 - **Windows 11 设计风格**：自动跟随系统浅色/深色模式；Grok Bot 未运行时托盘图标自动变灰。
 - **后台内存回收**：窗口隐藏满 10 分钟（时间可配置，设为 0 关闭）后自动释放 Grok Bot 的工作集（实测内存占用从约 1.2 GB 降至约 70 MB；再次显示窗口时可能有短暂换页）。
-- **轻量**：Grok Bot 运行期间不轮询，空闲 CPU 占用接近 0；低级鼠标与键盘钩子仅在 Grok Bot 窗口可见或处于前台时按需挂载，其余时间不影响系统输入。
-- **安全状态恢复**：退出托盘程序、执行 `--exit` 或系统注销/关机时，会自动先恢复并显示所有被隐藏的窗口。
+- **轻量与抗升级**：窗口按标题前缀匹配（`Grok Bot*`）并校验可执行文件，发现与退出监控均基于系统事件（`WinEventHook` + 进程句柄等待），空闲 0 轮询；低级鼠标与键盘钩子仅在窗口可见或处于前台时按需挂载。
+- **安全状态恢复**：执行 `--exit-tray-only`、未完成退出的异常中断或系统注销/关机时，会自动先恢复并显示所有被隐藏的窗口。
 
 ## 安装
 
@@ -50,9 +51,13 @@ pwsh -NoProfile -File .\build.ps1
 
 ### 命令行参数
 
-- `--autostart`（别名 `--hide-on-start`）：静默启动。GrokTray 尚未运行时：Grok Bot 未运行则启动它，窗口出现后自动隐藏到托盘；Grok Bot 已在运行则不改变其窗口状态。GrokTray 已在运行时，等同于再次运行 GrokTray.exe，会唤出 Grok Bot。
-- `--exit`：让常驻托盘实例安全退出（先恢复所有被隐藏的窗口，再卸载钩子）。退出码：`0`（成功退出）、`1`（未发现运行中的实例）、`2`（5 秒内未完成退出）。
+- 无参数：启动托盘；若 Grok Bot 尚未运行则自动启动它并显示窗口。GrokTray 已在运行时，唤出并前置 Grok Bot（未运行则启动）。
+- `--watch`：静默伴随监听模式。Grok Bot 尚未运行时不启动 Grok Bot、也不显示托盘图标，仅以系统窗口事件零轮询待命；一旦从任意入口打开 Grok Bot 即自动显示托盘并接管。若已有实例在运行则静默退出。
+- `--autostart`：开机静默启动模式。GrokTray 尚未运行时：Grok Bot 未运行则启动它，窗口出现后自动隐藏到托盘；Grok Bot 已在运行则不改变其窗口状态。GrokTray 已在运行时，等同于再次运行 GrokTray.exe，会唤出 Grok Bot。
+- `--exit`：请求运行中的实例连同 Grok Bot 一并安全退出（最长等待 15 秒）。退出码：`0`（成功退出）、`1`（未发现运行中的实例）、`2`（超时未退出）。
+- `--exit-tray-only`：仅退出托盘实例而不关闭 Grok Bot（退出前自动恢复被隐藏的窗口，供重编译或升级脚本使用）。退出码同 `--exit`。
 - `--probe`：只读诊断模式。输出 Grok Bot 窗口识别结果、DPI 与标题栏按钮的命中测试结果，不建立托盘、不修改窗口状态。诊断结果写入 `%APPDATA%\GrokTray\probe.txt`。退出码：`0`（找到窗口）、`1`（出错）、`2`（未找到窗口）。
+- 其他未知或多参数：拒绝执行并返回退出码 `64`。
 
 ### 配置文件
 
@@ -78,13 +83,15 @@ botPath=
 
 运行日志记录于 `%APPDATA%\GrokTray\grok-tray.log`（下次写入超过 1 MiB 时自动清空重写）。
 
-“开机自启”可在托盘右键菜单中直接勾选，程序会写入或删除注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `GrokTray` 值，开机时以 `GrokTray.exe --autostart` 运行。
+登录行为可在托盘右键菜单二选一勾选，均写入注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `GrokTray` 值：
+- **随 Grok Bot 自动挂载托盘**：以 `GrokTray.exe --watch` 登录待命（不启动 Grok Bot、不显示图标），打开 Grok Bot 时自动挂载。
+- **开机静默启动 Grok Bot 到托盘**：以 `GrokTray.exe --autostart` 在登录时直接启动 Grok Bot 并隐藏到托盘。
 
 ## 工作原理
 
 GrokTray 采用外置伴侣进程方案，不修改 Grok Bot 安装目录或 `app.asar`，不向其注入 DLL，Grok Bot 可照常自动更新。
 
-- **窗口追踪**：通过 `EnumWindows` 与可执行文件路径匹配识别 Grok Bot 顶层窗口；完成窗口与进程缓存后，借助系统进程等待事件监控退出，运行期间无需轮询。
+- **窗口追踪**：通过 `WinEventHook` 与 `EnumWindows` 识别标题以 `Grok Bot` 开头的顶层窗口并校验可执行文件路径；借助系统窗口事件与进程等待事件监控启停，空闲全程无定时器轮询。
 - **按需挂载钩子**：低级鼠标钩子仅在 Grok Bot 窗口可见且未最小化时挂载；低级键盘钩子仅在 Grok Bot 处于前台时挂载。其余时间不占用系统钩子资源，不影响整机输入。
 - **瞬时隐藏**：拦截最小化按钮直接调用 `SW_HIDE`，省去 Windows 窗口最小化与还原动画，隐藏与重新呼出更快。
 - **工作集回收**：隐藏满指定时长后，对每个 Grok Bot 进程调用 `EmptyWorkingSet`，把工作集从物理内存中换出；再次使用窗口时由 Windows 按需换回。
@@ -97,8 +104,8 @@ GrokTray 采用外置伴侣进程方案，不修改 Grok Bot 安装目录或 `ap
 
 ## 卸载
 
-1. 在托盘菜单中取消勾选 **开机自启（静默启动到托盘）**。
-2. 点击 **退出托盘程序**（会自动恢复当前被隐藏的 Grok Bot 窗口）。
+1. 在托盘菜单中取消勾选 **随 Grok Bot 自动挂载托盘** 与 **开机静默启动 Grok Bot 到托盘**。
+2. 点击 **退出托盘与 Grok Bot**（或运行 `GrokTray.exe --exit`）。
 3. 删除 GrokTray 程序所在目录。
 4. （可选）删除 `%APPDATA%\GrokTray\` 配置与日志目录。
 

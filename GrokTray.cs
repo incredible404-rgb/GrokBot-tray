@@ -14,11 +14,18 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+internal enum CommandKind { Run, ExitAll, ExitTrayOnly, Probe }
+internal enum StartupMode { LaunchVisible, LaunchHidden, Watch }
+internal enum CloseDetectMode { Auto, HitTest, Geometry }
+internal enum UiLanguage { Auto, Zh, En }
+internal enum LoginMode { Off, Watch, Autostart }
+
 internal static class Program
 {
     internal static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GrokTray");
     internal const string WakeName = @"Local\GrokTray.ShowWindow";
     internal const string ExitName = @"Local\GrokTray.Exit";
+    internal const string ExitTrayOnlyName = @"Local\GrokTray.ExitTrayOnly";
     internal const string InstanceName = @"Local\GrokTray.SingleInstance";
     internal static Settings Config;
 
@@ -27,8 +34,18 @@ internal static class Program
     {
         Native.EnableDpi();
         Directory.CreateDirectory(DataDir);
-        if (Array.Exists(args, delegate(string a) { return a == "--exit"; })) { Environment.ExitCode = ExitRunningInstance(); return; }
-        bool probe = Array.Exists(args, delegate(string a) { return a == "--probe"; });
+        CommandKind command;
+        StartupMode startupMode;
+        string cliError;
+        if (!ParseArgs(args, out command, out startupMode, out cliError))
+        {
+            Log.Write(cliError);
+            Environment.ExitCode = 64;
+            return;
+        }
+        if (command == CommandKind.ExitAll) { Environment.ExitCode = ExitRunningInstance(ExitName, 15); return; }
+        if (command == CommandKind.ExitTrayOnly) { Environment.ExitCode = ExitRunningInstance(ExitTrayOnlyName, 5); return; }
+        bool probe = command == CommandKind.Probe;
         Log.Enabled = !probe;
         Config = new Settings();
         Strings.Init(Config.Language);
@@ -44,6 +61,11 @@ internal static class Program
         {
             if (!created)
             {
+                if (startupMode == StartupMode.Watch)
+                {
+                    Log.Write("Watch instance already running");
+                    return;
+                }
                 Native.AllowSetForegroundWindow(-1); // ASFW_ANY: transfer foreground permission before waking the owner.
                 // The mutex can precede creation of the event during the first instance's startup.
                 for (int i = 0; i < 30; i++)
@@ -63,7 +85,7 @@ internal static class Program
                 Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
                 {
                     Log.Write("UI exception: " + e.Exception);
-                    if (context != null) context.Shutdown();
+                    if (context != null) context.Shutdown(true);
                     Application.Exit();
                 };
                 AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
@@ -75,13 +97,12 @@ internal static class Program
                         context.DispatchShutdown();
                     }
                 };
-                bool silent = Array.Exists(args, delegate(string a) { return a == "--autostart" || a == "--hide-on-start"; });
-                using (context = new TrayContext(silent)) Application.Run(context);
+                using (context = new TrayContext(startupMode)) Application.Run(context);
             }
             catch (Exception ex)
             {
                 Log.Write("Startup error: " + ex);
-                if (context != null) context.Shutdown();
+                if (context != null) context.Shutdown(true);
                 MessageBox.Show(ex.Message, "GrokTray", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Environment.ExitCode = 1;
             }
@@ -89,28 +110,52 @@ internal static class Program
         }
     }
 
+    private static bool ParseArgs(string[] args, out CommandKind command, out StartupMode startupMode, out string error)
+    {
+        command = CommandKind.Run;
+        startupMode = StartupMode.LaunchVisible;
+        error = null;
+        if (args == null || args.Length == 0) return true;
+        if (args.Length > 1)
+        {
+            error = "Too many arguments (" + args.Length + "); accepted: --autostart, --watch, --exit, --exit-tray-only, --probe";
+            return false;
+        }
+        switch (args[0])
+        {
+            case "--autostart": command = CommandKind.Run; startupMode = StartupMode.LaunchHidden; return true;
+            case "--watch": command = CommandKind.Run; startupMode = StartupMode.Watch; return true;
+            case "--exit": command = CommandKind.ExitAll; return true;
+            case "--exit-tray-only": command = CommandKind.ExitTrayOnly; return true;
+            case "--probe": command = CommandKind.Probe; return true;
+            default:
+                error = "Unknown argument: " + args[0] + "; accepted: --autostart, --watch, --exit, --exit-tray-only, --probe";
+                return false;
+        }
+    }
+
     // Exit codes: 0 = the running instance exited, 1 = no instance to exit, 2 = timed out.
-    private static int ExitRunningInstance()
+    private static int ExitRunningInstance(string eventName, int timeoutSeconds)
     {
         try { using (Mutex existing = Mutex.OpenExisting(InstanceName)) { } }
         catch (WaitHandleCannotBeOpenedException) { Log.Write("Exit request: no running instance"); return 1; }
         catch (UnauthorizedAccessException) { Log.Write("Exit request: instance is not accessible"); return 1; }
-        try { using (EventWaitHandle request = EventWaitHandle.OpenExisting(ExitName)) request.Set(); }
-        catch (WaitHandleCannotBeOpenedException) { Log.Write("Exit request: running instance has no exit handler"); return 1; }
-        DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+        try { using (EventWaitHandle request = EventWaitHandle.OpenExisting(eventName)) request.Set(); }
+        catch (WaitHandleCannotBeOpenedException) { Log.Write("Exit request: running instance has no handler for " + eventName); return 1; }
+        DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
         while (DateTime.UtcNow < deadline)
         {
             try
             {
                 using (Mutex probe = Mutex.OpenExisting(InstanceName))
                 {
-                    if (probe.WaitOne(0)) { probe.ReleaseMutex(); Log.Write("Exit request: instance exited"); return 0; }
+                    if (probe.WaitOne(0)) { probe.ReleaseMutex(); Log.Write("Exit request: instance exited (" + eventName + ")"); return 0; }
                 }
             }
-            catch (WaitHandleCannotBeOpenedException) { Log.Write("Exit request: instance exited"); return 0; }
+            catch (WaitHandleCannotBeOpenedException) { Log.Write("Exit request: instance exited (" + eventName + ")"); return 0; }
             Thread.Sleep(100);
         }
-        Log.Write("Exit request timed out after 5s");
+        Log.Write("Exit request timed out after " + timeoutSeconds + "s (" + eventName + ")");
         return 2;
     }
 
@@ -184,10 +229,10 @@ internal sealed class Settings
     internal volatile bool Minimize = true;
     internal volatile bool Close = true;
     internal volatile bool CtrlW = true;
-    internal string CloseDetect = "auto";
+    internal CloseDetectMode CloseDetect = CloseDetectMode.Auto;
     internal int TrimAfterMinutes = 10;
     internal string BotPathOverride = "";
-    internal string Language = "auto";
+    internal UiLanguage Language = UiLanguage.Auto;
     private readonly string path = Path.Combine(Program.DataDir, "settings.ini");
     internal Settings()
     {
@@ -200,19 +245,91 @@ internal sealed class Settings
                 if (split < 0) continue;
                 string key = line.Substring(0, split).Trim();
                 string value = line.Substring(split + 1).Trim();
-                int minutes;
-                if (key == "trimAfterMinutes" && int.TryParse(value, out minutes) && minutes >= 0 && minutes <= 525600) TrimAfterMinutes = minutes;
-                bool flag;
-                if (key == "closeDetect" && (value == "auto" || value == "hittest" || value == "geometry")) CloseDetect = value;
-                if (key == "language" && (value == "auto" || value == "zh" || value == "en")) Language = value;
-                if (key == "botPath" && value.Length > 0) BotPathOverride = value;
-                if (!bool.TryParse(value, out flag)) continue;
-                if (key == "minimizeToTray") Minimize = flag;
-                if (key == "closeToTray") Close = flag;
-                if (key == "ctrlWToTray") CtrlW = flag;
+                switch (key)
+                {
+                    case "trimAfterMinutes":
+                        int minutes;
+                        if (int.TryParse(value, out minutes) && minutes >= 0 && minutes <= 525600) TrimAfterMinutes = minutes;
+                        else Log.Write("Invalid trimAfterMinutes in settings.ini: " + value + " (expected 0..525600)");
+                        break;
+                    case "closeDetect":
+                        CloseDetectMode detect;
+                        if (TryParseCloseDetect(value, out detect)) CloseDetect = detect;
+                        else Log.Write("Invalid closeDetect in settings.ini: " + value + " (accepted: auto, hittest, geometry)");
+                        break;
+                    case "language":
+                        UiLanguage lang;
+                        if (TryParseLanguage(value, out lang)) Language = lang;
+                        else Log.Write("Invalid language in settings.ini: " + value + " (accepted: auto, zh, en)");
+                        break;
+                    case "botPath":
+                        if (value.Length > 0) BotPathOverride = value;
+                        break;
+                    case "minimizeToTray":
+                        bool minVal;
+                        if (TryParseBoolSetting(key, value, out minVal)) Minimize = minVal;
+                        break;
+                    case "closeToTray":
+                        bool closeVal;
+                        if (TryParseBoolSetting(key, value, out closeVal)) Close = closeVal;
+                        break;
+                    case "ctrlWToTray":
+                        bool ctrlWVal;
+                        if (TryParseBoolSetting(key, value, out ctrlWVal)) CtrlW = ctrlWVal;
+                        break;
+                    default:
+                        Log.Write("Unknown setting key in settings.ini: " + key);
+                        break;
+                }
             }
         }
         catch (Exception ex) { Log.Write("Read settings: " + ex.Message); }
+    }
+    private static bool TryParseBoolSetting(string key, string value, out bool parsed)
+    {
+        if (bool.TryParse(value, out parsed)) return true;
+        Log.Write("Invalid boolean for " + key + " in settings.ini: " + value + " (accepted: true, false)");
+        return false;
+    }
+    private static bool TryParseCloseDetect(string raw, out CloseDetectMode mode)
+    {
+        switch (raw)
+        {
+            case "auto": mode = CloseDetectMode.Auto; return true;
+            case "hittest": mode = CloseDetectMode.HitTest; return true;
+            case "geometry": mode = CloseDetectMode.Geometry; return true;
+            default: mode = CloseDetectMode.Auto; return false;
+        }
+    }
+    private static bool TryParseLanguage(string raw, out UiLanguage lang)
+    {
+        switch (raw)
+        {
+            case "auto": lang = UiLanguage.Auto; return true;
+            case "zh": lang = UiLanguage.Zh; return true;
+            case "en": lang = UiLanguage.En; return true;
+            default: lang = UiLanguage.Auto; return false;
+        }
+    }
+    internal static string FormatCloseDetect(CloseDetectMode mode)
+    {
+        switch (mode)
+        {
+            case CloseDetectMode.Auto: return "auto";
+            case CloseDetectMode.HitTest: return "hittest";
+            case CloseDetectMode.Geometry: return "geometry";
+            default: throw new ArgumentOutOfRangeException("mode", mode, "Unsupported CloseDetectMode");
+        }
+    }
+    internal static string FormatLanguage(UiLanguage lang)
+    {
+        switch (lang)
+        {
+            case UiLanguage.Auto: return "auto";
+            case UiLanguage.Zh: return "zh";
+            case UiLanguage.En: return "en";
+            default: throw new ArgumentOutOfRangeException("lang", lang, "Unsupported UiLanguage");
+        }
     }
     internal void Save()
     {
@@ -221,8 +338,11 @@ internal sealed class Settings
             File.WriteAllLines(path, new string[] {
                 "minimizeToTray=" + Minimize.ToString().ToLowerInvariant(),
                 "closeToTray=" + Close.ToString().ToLowerInvariant(),
-                "ctrlWToTray=" + CtrlW.ToString().ToLowerInvariant(), "closeDetect=" + CloseDetect, "trimAfterMinutes=" + TrimAfterMinutes,
-                "language=" + Language, "botPath=" + BotPathOverride }, Encoding.UTF8);
+                "ctrlWToTray=" + CtrlW.ToString().ToLowerInvariant(),
+                "closeDetect=" + FormatCloseDetect(CloseDetect),
+                "trimAfterMinutes=" + TrimAfterMinutes,
+                "language=" + FormatLanguage(Language),
+                "botPath=" + BotPathOverride }, Encoding.UTF8);
         }
         catch (Exception ex) { Log.Write("Save settings: " + ex.Message); }
     }
@@ -280,12 +400,15 @@ internal static class BotLocator
 internal static class Strings
 {
     private static bool zh;
-    internal static void Init(string language)
+    internal static void Init(UiLanguage language)
     {
-        string mode = (language ?? "auto").Trim().ToLowerInvariant();
-        if (mode == "zh") zh = true;
-        else if (mode == "en") zh = false;
-        else zh = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+        switch (language)
+        {
+            case UiLanguage.Zh: zh = true; break;
+            case UiLanguage.En: zh = false; break;
+            case UiLanguage.Auto: zh = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh"; break;
+            default: throw new ArgumentOutOfRangeException("language", language, "Unsupported UiLanguage");
+        }
     }
     internal static string ShowBot { get { return zh ? "显示 Grok Bot" : "Show Grok Bot"; } }
     internal static string HideToTray { get { return zh ? "隐藏到托盘" : "Hide to tray"; } }
@@ -295,9 +418,12 @@ internal static class Strings
     internal static string CloseToTrayTip { get { return zh ? "包括点窗口右上角的 ✕ 和按 Alt+F4；Ctrl+Q 仍会真正退出" : "Covers the ✕ button and Alt+F4. Ctrl+Q still quits."; } }
     internal static string CtrlWToTray { get { return zh ? "Ctrl+W 也隐藏到托盘" : "Also hide on Ctrl+W"; } }
     internal static string TrimAfter(int minutes) { return zh ? "隐藏 " + minutes + " 分钟后释放 Grok Bot 内存" : "Free memory after " + minutes + " min hidden"; }
-    internal static string AutoStart { get { return zh ? "开机自启（静默启动到托盘）" : "Start at login (hidden in tray)"; } }
+    internal static string WatchAtLogin { get { return zh ? "随 Grok Bot 自动挂载托盘" : "Auto-attach tray when Grok Bot starts"; } }
+    internal static string WatchAtLoginTip { get { return zh ? "登录系统后后台静默待命（不启动 Grok Bot），打开 Grok Bot 时自动显示托盘" : "Waits silently after sign-in without launching Grok Bot; shows the tray whenever Grok Bot opens."; } }
+    internal static string AutoStart { get { return zh ? "开机静默启动 Grok Bot 到托盘" : "Start Grok Bot at login (hidden in tray)"; } }
     internal static string QuitBot { get { return zh ? "退出 Grok Bot" : "Quit Grok Bot"; } }
-    internal static string ExitTray { get { return zh ? "退出托盘程序" : "Exit tray app"; } }
+    internal static string QuitBotTip { get { return zh ? "只退出 Grok Bot，保留托盘图标" : "Quits Grok Bot and keeps the tray icon."; } }
+    internal static string ExitTray { get { return zh ? "退出托盘与 Grok Bot" : "Exit tray and Grok Bot"; } }
     internal static string Running { get { return zh ? "运行中" : "Running"; } }
     internal static string Hidden { get { return zh ? "已隐藏" : "Hidden"; } }
     internal static string NotRunning { get { return zh ? "未运行" : "Not running"; } }
@@ -331,6 +457,34 @@ internal sealed class WindowInfo : IDisposable
 
 internal static class BotWindows
 {
+    internal const string WindowClass = "Chrome_WidgetWin_1";
+    internal const string TitlePrefix = "Grok Bot";
+
+    internal static bool TitleMatches(string title)
+    {
+        return title != null && title.StartsWith(TitlePrefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsCandidateHandle(IntPtr hwnd)
+    {
+        return hwnd != IntPtr.Zero && Native.GetWindow(hwnd, 4) == IntPtr.Zero &&
+               Class(hwnd) == WindowClass && TitleMatches(Title(hwnd));
+    }
+
+    internal static bool IsBotWindow(IntPtr hwnd)
+    {
+        if (!IsCandidateHandle(hwnd)) return false;
+        uint pid; Native.GetWindowThreadProcessId(hwnd, out pid);
+        IntPtr process = Native.OpenProcess(0x1000, false, pid);
+        if (process == IntPtr.Zero) return false;
+        try
+        {
+            StringBuilder path = new StringBuilder(32768); int length = path.Capacity;
+            return Native.QueryFullProcessImageName(process, 0, path, ref length) && BotLocator.Matches(path.ToString());
+        }
+        finally { Native.CloseHandle(process); }
+    }
+
     internal static bool Valid(WindowInfo w)
     {
         if (w == null || !w.Alive() || !Native.IsWindow(w.Handle)) return false;
@@ -343,7 +497,7 @@ internal static class BotWindows
         List<WindowInfo> candidates = new List<WindowInfo>();
         Native.EnumWindows(delegate(IntPtr hwnd, IntPtr unused)
         {
-            if (Native.GetWindow(hwnd, 4) != IntPtr.Zero || Class(hwnd) != "Chrome_WidgetWin_1" || Title(hwnd) != "Grok Bot") return true;
+            if (!IsCandidateHandle(hwnd)) return true;
             uint pid; Native.GetWindowThreadProcessId(hwnd, out pid);
             IntPtr process = Native.OpenProcess(0x100000 | 0x1000, false, pid);
             if (process == IntPtr.Zero) return true;
@@ -354,7 +508,25 @@ internal static class BotWindows
             return true;
         }, IntPtr.Zero);
         if (candidates.Count == 1) return candidates[0];
-        if (candidates.Count > 1) Log.Write("Ambiguous main window: " + candidates.Count + " candidates; interception paused");
+        if (candidates.Count > 1)
+        {
+            WindowInfo exact = null;
+            int exactCount = 0;
+            foreach (WindowInfo w in candidates)
+            {
+                if (string.Equals(Title(w.Handle), TitlePrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    exact = w;
+                    exactCount++;
+                }
+            }
+            if (exactCount == 1)
+            {
+                foreach (WindowInfo w in candidates) if (w != exact) w.Dispose();
+                return exact;
+            }
+            Log.Write("Ambiguous main window: " + candidates.Count + " candidates; interception paused");
+        }
         foreach (WindowInfo w in candidates) w.Dispose();
         return null;
     }
@@ -376,6 +548,8 @@ internal static class BotWindows
 
 internal sealed class TrayContext : ApplicationContext
 {
+    private const string RunRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValueName = "GrokTray";
     private readonly Settings settings = Program.Config;
     private readonly Control dispatcher = new Control();
     private readonly NotifyIcon tray = new NotifyIcon();
@@ -384,18 +558,24 @@ internal sealed class TrayContext : ApplicationContext
     private readonly System.Windows.Forms.Timer startup = new System.Windows.Forms.Timer();
     private readonly System.Windows.Forms.Timer selfTrim = new System.Windows.Forms.Timer();
     private readonly System.Windows.Forms.Timer botTrim = new System.Windows.Forms.Timer();
+    private readonly System.Windows.Forms.Timer revealWait = new System.Windows.Forms.Timer();
     private readonly System.Windows.Forms.Timer exitWait = new System.Windows.Forms.Timer();
     private readonly EventWaitHandle wake;
     private readonly RegisteredWaitHandle wakeRegistration;
     private readonly EventWaitHandle exitRequest;
     private readonly RegisteredWaitHandle exitRegistration;
+    private readonly EventWaitHandle exitTrayOnlyRequest;
+    private readonly RegisteredWaitHandle exitTrayOnlyRegistration;
     private RegisteredWaitHandle processRegistration;
+    private RegisteredWaitHandle exitingRegistration;
+    private WindowInfo exitingProcess;
     private readonly HookThread hooks;
     private readonly Native.WinEventProc eventCallback;
+    private readonly List<IntPtr> discoveryHooks = new List<IntPtr>();
     private readonly List<IntPtr> processHooks = new List<IntPtr>();
     private readonly object hiddenGate = new object();
     private readonly List<WindowInfo> hidden = new List<WindowInfo>();
-    private ToolStripMenuItem showItem, quitBotItem, statusItem;
+    private ToolStripMenuItem showItem, quitBotItem, statusItem, watchLoginItem, autoStartBotItem;
     private Font normalFont, boldFont, statusFont;
     private MenuRenderer renderer;
     private Icon botIcon, grayIcon;
@@ -404,11 +584,11 @@ internal sealed class TrayContext : ApplicationContext
     private volatile bool bypass;
     private int stopped;
     private DateTime startupDeadline, hiddenSince;
-    private bool pendingSilent, trimmedHidden, themeDirty = true;
+    private bool pendingSilent, trimmedHidden, themeDirty = true, updatingMenu, dormant, exitTrayAfterBot;
 
-    internal TrayContext(bool silent)
+    internal TrayContext(StartupMode mode)
     {
-        Log.Write("Starting; silent=" + silent + "; closeDetect=" + settings.CloseDetect);
+        Log.Write("Starting; mode=" + mode + "; closeDetect=" + Settings.FormatCloseDetect(settings.CloseDetect));
         Log.Write("Bot path: " + (BotLocator.ImagePath == null ? "not found (comparing process image name only)" : BotLocator.ImagePath) + "; source=" + BotLocator.Source);
         settings.Save();
         try
@@ -418,9 +598,11 @@ internal sealed class TrayContext : ApplicationContext
             wake = new EventWaitHandle(false, EventResetMode.AutoReset, Program.WakeName);
             wakeRegistration = ThreadPool.RegisterWaitForSingleObject(wake, delegate { Dispatch(ShowBot); }, null, Timeout.Infinite, false);
             exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ExitName);
-            exitRegistration = ThreadPool.RegisterWaitForSingleObject(exitRequest, delegate { Dispatch(delegate { Log.Write("Exit requested by --exit"); Shutdown(); ExitThread(); }); }, null, Timeout.Infinite, false);
+            exitRegistration = ThreadPool.RegisterWaitForSingleObject(exitRequest, delegate { Dispatch(delegate { Log.Write("Exit requested by --exit"); RequestExitAll(); }); }, null, Timeout.Infinite, false);
+            exitTrayOnlyRequest = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ExitTrayOnlyName);
+            exitTrayOnlyRegistration = ThreadPool.RegisterWaitForSingleObject(exitTrayOnlyRequest, delegate { Dispatch(delegate { Log.Write("Tray-only exit requested by --exit-tray-only"); Shutdown(true); ExitThread(); }); }, null, Timeout.Infinite, false);
             hooks = new HookThread(settings, delegate { return current; }, delegate { return bypass || Volatile.Read(ref stopped) != 0; }, DispatchHide, DispatchLog,
-                delegate { Dispatch(delegate { Shutdown(); ExitThread(); }); });
+                delegate { Dispatch(delegate { Shutdown(true); ExitThread(); }); });
             hooks.Start();
             foregroundHook = Native.SetWinEventHook(3, 3, IntPtr.Zero, eventCallback, 0, 0, 2);
             if (foregroundHook == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Foreground WinEvent hook failed");
@@ -435,8 +617,20 @@ internal sealed class TrayContext : ApplicationContext
             tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Toggle(); };
             tray.MouseDoubleClick += delegate { }; // NotifyIcon already delivered the first MouseClick.
             monitor.Interval = 3000; monitor.Tick += delegate { RefreshWindow(); };
+            revealWait.Interval = 3000;
+            revealWait.Tick += delegate { revealWait.Stop(); RevealBlockingQuitWindow(); };
             exitWait.Interval = 15000;
-            exitWait.Tick += delegate { exitWait.Stop(); bypass = false; Log.Write("Exit wait timed out; interception resumed"); UpdateState(); };
+            exitWait.Tick += delegate
+            {
+                exitWait.Stop();
+                revealWait.Stop();
+                ClearExitingProcess();
+                bool wasExitAll = exitTrayAfterBot;
+                exitTrayAfterBot = false;
+                bypass = false;
+                Log.Write("Exit wait timed out (exitAll=" + wasExitAll + "); interception resumed");
+                UpdateState();
+            };
             selfTrim.Tick += delegate { selfTrim.Stop(); EnsureMenu(); TrimSelf(); };
             botTrim.Tick += delegate
             {
@@ -452,21 +646,47 @@ internal sealed class TrayContext : ApplicationContext
             {
                 RefreshWindow();
                 if (current != null) { if (pendingSilent) Hide(current, "silent startup"); CancelSilent(); }
-                else if (DateTime.UtcNow >= startupDeadline) { CancelSilent(); Log.Write("Silent startup: no main window after 60s"); }
+                else if (DateTime.UtcNow >= startupDeadline) { CancelSilent(); Log.Write("Startup wait: no main window after 60s"); }
             };
             SystemEvents.SessionEnding += OnSessionEnding;
             SystemEvents.SessionEnded += OnSessionEnded;
             SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
             Application.ApplicationExit += OnApplicationExit;
-            RefreshWindow(); tray.Visible = true;
-            if (silent && current == null)
+            dormant = (mode == StartupMode.Watch);
+            RefreshWindow();
+            tray.Visible = !dormant;
+            switch (mode)
             {
-                pendingSilent = StartBot(); startupDeadline = DateTime.UtcNow.AddSeconds(60);
-                if (pendingSilent) startup.Start();
+                case StartupMode.LaunchHidden:
+                    if (current == null)
+                    {
+                        pendingSilent = StartBot();
+                        startupDeadline = DateTime.UtcNow.AddSeconds(60);
+                        if (pendingSilent) startup.Start();
+                    }
+                    break;
+                case StartupMode.LaunchVisible:
+                    if (current == null)
+                    {
+                        if (StartBot())
+                        {
+                            startupDeadline = DateTime.UtcNow.AddSeconds(60);
+                            startup.Start();
+                        }
+                    }
+                    else if (!Native.IsWindowVisible(current.Handle) || Native.IsIconic(current.Handle))
+                    {
+                        ShowKnown(current);
+                    }
+                    break;
+                case StartupMode.Watch:
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException("mode", mode, "Unsupported StartupMode");
             }
             ScheduleSelfTrim(3000);
         }
-        catch { Shutdown(); throw; }
+        catch { Shutdown(true); throw; }
     }
     private static Icon GrayIcon(Icon source)
     {
@@ -503,21 +723,41 @@ internal sealed class TrayContext : ApplicationContext
         AddSetting(Strings.CtrlWToTray, settings.CtrlW, delegate(bool v) { settings.CtrlW = v; });
         int trimMinutes = settings.TrimAfterMinutes > 0 ? settings.TrimAfterMinutes : 10;
         AddSetting(Strings.TrimAfter(trimMinutes), settings.TrimAfterMinutes > 0, delegate(bool v) { settings.TrimAfterMinutes = v ? trimMinutes : 0; ArmBotTrim(); });
-        ToolStripMenuItem auto = new ToolStripMenuItem(Strings.AutoStart); auto.Checked = IsAutoStart();
-        auto.Click += delegate
+        watchLoginItem = new ToolStripMenuItem(Strings.WatchAtLogin) { ToolTipText = Strings.WatchAtLoginTip };
+        watchLoginItem.Click += delegate
         {
-            try
-            {
-                bool enable = !auto.Checked;
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
-                { if (enable) key.SetValue("GrokTray", "\"" + Application.ExecutablePath + "\" --autostart", RegistryValueKind.String); else key.DeleteValue("GrokTray", false); }
-                auto.Checked = enable; Log.Write("Autostart=" + enable);
-            }
-            catch (Exception ex) { Log.Write("Autostart error: " + ex); MessageBox.Show(ex.Message, "GrokTray"); }
+            if (updatingMenu) return;
+            LoginMode next = ReadLoginMode() == LoginMode.Watch ? LoginMode.Off : LoginMode.Watch;
+            WriteLoginMode(next);
+            SyncLoginMenuItems();
         };
-        menu.Items.Add(auto); menu.Items.Add(new ToolStripSeparator());
-        quitBotItem = new ToolStripMenuItem(Strings.QuitBot, null, delegate { QuitBot(); }); menu.Items.Add(quitBotItem);
-        menu.Items.Add(new ToolStripMenuItem(Strings.ExitTray, null, delegate { Shutdown(); ExitThread(); }));
+        menu.Items.Add(watchLoginItem);
+        autoStartBotItem = new ToolStripMenuItem(Strings.AutoStart);
+        autoStartBotItem.Click += delegate
+        {
+            if (updatingMenu) return;
+            LoginMode next = ReadLoginMode() == LoginMode.Autostart ? LoginMode.Off : LoginMode.Autostart;
+            WriteLoginMode(next);
+            SyncLoginMenuItems();
+        };
+        menu.Items.Add(autoStartBotItem);
+        SyncLoginMenuItems();
+        menu.Items.Add(new ToolStripSeparator());
+        quitBotItem = new ToolStripMenuItem(Strings.QuitBot, null, delegate { QuitBot(false); }) { ToolTipText = Strings.QuitBotTip };
+        menu.Items.Add(quitBotItem);
+        menu.Items.Add(new ToolStripMenuItem(Strings.ExitTray, null, delegate { RequestExitAll(); }));
+    }
+    private void SyncLoginMenuItems()
+    {
+        if (watchLoginItem == null || autoStartBotItem == null) return;
+        LoginMode mode = ReadLoginMode();
+        updatingMenu = true;
+        try
+        {
+            watchLoginItem.Checked = (mode == LoginMode.Watch);
+            autoStartBotItem.Checked = (mode == LoginMode.Autostart);
+        }
+        finally { updatingMenu = false; }
     }
     private static string MenuFontFamily()
     {
@@ -537,10 +777,56 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(item);
         return item;
     }
-    private static bool IsAutoStart()
+    private static string FormatLoginCommand(LoginMode mode)
     {
-        try { using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) return key != null && key.GetValue("GrokTray") != null; }
-        catch (Exception ex) { Log.Write("Read autostart: " + ex.Message); return false; }
+        string quotedExe = "\"" + Application.ExecutablePath + "\"";
+        switch (mode)
+        {
+            case LoginMode.Watch: return quotedExe + " --watch";
+            case LoginMode.Autostart: return quotedExe + " --autostart";
+            default: throw new ArgumentOutOfRangeException("mode", mode, "Unsupported LoginMode command");
+        }
+    }
+    private static LoginMode ReadLoginMode()
+    {
+        try
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunRegistryPath))
+            {
+                if (key == null) return LoginMode.Off;
+                string raw = key.GetValue(RunValueName) as string;
+                if (string.IsNullOrEmpty(raw)) return LoginMode.Off;
+                string trimmed = raw.Trim();
+                if (string.Equals(trimmed, FormatLoginCommand(LoginMode.Watch), StringComparison.OrdinalIgnoreCase)) return LoginMode.Watch;
+                if (string.Equals(trimmed, FormatLoginCommand(LoginMode.Autostart), StringComparison.OrdinalIgnoreCase)) return LoginMode.Autostart;
+                Log.Write("Mismatched or unrecognized Run registry command for GrokTray: " + raw);
+                return LoginMode.Off;
+            }
+        }
+        catch (Exception ex) { Log.Write("Read login mode: " + ex.Message); return LoginMode.Off; }
+    }
+    private static void WriteLoginMode(LoginMode mode)
+    {
+        try
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunRegistryPath))
+            {
+                switch (mode)
+                {
+                    case LoginMode.Off:
+                        key.DeleteValue(RunValueName, false);
+                        break;
+                    case LoginMode.Watch:
+                    case LoginMode.Autostart:
+                        key.SetValue(RunValueName, FormatLoginCommand(mode), RegistryValueKind.String);
+                        break;
+                    default:
+                        throw new ArgumentOutOfRangeException("mode", mode, "Unsupported LoginMode");
+                }
+            }
+            Log.Write("LoginMode=" + mode);
+        }
+        catch (Exception ex) { Log.Write("LoginMode error: " + ex); MessageBox.Show(ex.Message, "GrokTray"); }
     }
     private void Dispatch(Action action)
     {
@@ -548,13 +834,62 @@ internal sealed class TrayContext : ApplicationContext
         try { dispatcher.BeginInvoke((MethodInvoker)delegate { if (Volatile.Read(ref stopped) == 0) action(); }); }
         catch (InvalidOperationException) { }
     }
-    internal void DispatchShutdown() { Dispatch(delegate { Shutdown(); ExitThread(); }); }
+    internal void DispatchShutdown() { Dispatch(delegate { Shutdown(true); ExitThread(); }); }
     private void DispatchLog(string text) { Dispatch(delegate { Log.Write(text); }); }
     private static void UnhookWinEventChecked(IntPtr hook)
     {
         if (!Native.UnhookWinEvent(hook)) Log.Write("UnhookWinEvent failed: hook=" + BotWindows.Hex(hook));
     }
     private void DispatchHide(WindowInfo w, string reason) { Dispatch(delegate { Hide(w, reason); }); }
+    private void SyncDiscoveryHooks()
+    {
+        if (Volatile.Read(ref stopped) != 0 || current != null)
+        {
+            foreach (IntPtr hook in discoveryHooks) UnhookWinEventChecked(hook);
+            discoveryHooks.Clear();
+            monitor.Stop();
+            return;
+        }
+        if (discoveryHooks.Count == 2) { monitor.Stop(); return; }
+        foreach (IntPtr hook in discoveryHooks) UnhookWinEventChecked(hook);
+        discoveryHooks.Clear();
+        IntPtr showHook = Native.SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, eventCallback, 0, 0, 2);
+        IntPtr nameHook = Native.SetWinEventHook(0x800C, 0x800C, IntPtr.Zero, eventCallback, 0, 0, 2);
+        if (showHook != IntPtr.Zero && nameHook != IntPtr.Zero)
+        {
+            discoveryHooks.Add(showHook);
+            discoveryHooks.Add(nameHook);
+            monitor.Stop();
+        }
+        else
+        {
+            if (showHook != IntPtr.Zero) UnhookWinEventChecked(showHook);
+            if (nameHook != IntPtr.Zero) UnhookWinEventChecked(nameHook);
+            Log.Write("Discovery WinEvent hook failed (Win32=" + Marshal.GetLastWin32Error() + "); falling back to 3s monitor");
+            monitor.Start();
+        }
+    }
+    private void ClearExitingProcess()
+    {
+        if (exitingRegistration != null) { exitingRegistration.Unregister(null); exitingRegistration = null; }
+        if (exitingProcess != null) { exitingProcess.Dispose(); exitingProcess = null; }
+    }
+    private void SettleBotExit()
+    {
+        ClearExitingProcess();
+        bool exitAll = exitTrayAfterBot;
+        exitTrayAfterBot = false;
+        bypass = false;
+        revealWait.Stop();
+        exitWait.Stop();
+        Log.Write("Grok Bot exited");
+        RefreshWindow();
+        if (current == null && exitAll)
+        {
+            Shutdown(false);
+            ExitThread();
+        }
+    }
     private void RefreshWindow()
     {
         WindowInfo found = BotWindows.Find(current);
@@ -565,17 +900,60 @@ internal sealed class TrayContext : ApplicationContext
             foreach (IntPtr hook in processHooks) UnhookWinEventChecked(hook); processHooks.Clear();
             current = found;
             lock (hiddenGate) hidden.RemoveAll(delegate(WindowInfo w) { return w == old; });
-            if (old != null) old.Dispose();
             botTrim.Stop(); hiddenSince = DateTime.MinValue; trimmedHidden = false;
+            bool settleNow = false;
+            if (old != null)
+            {
+                if (found == null && (bypass || exitTrayAfterBot))
+                {
+                    ClearExitingProcess();
+                    if (old.Alive())
+                    {
+                        exitingProcess = old;
+                        WindowInfo tracked = old;
+                        exitingRegistration = ThreadPool.RegisterWaitForSingleObject(tracked.ProcessWait, delegate
+                        {
+                            Dispatch(delegate { if (exitingProcess == tracked) SettleBotExit(); });
+                        }, null, Timeout.Infinite, true);
+                        old = null;
+                    }
+                    else
+                    {
+                        settleNow = true;
+                    }
+                }
+                if (old != null) old.Dispose();
+            }
             if (found != null)
             {
-                processRegistration = ThreadPool.RegisterWaitForSingleObject(found.ProcessWait, delegate { Dispatch(delegate { if (current == found) { bypass = false; exitWait.Stop(); Log.Write("Grok Bot exited"); RefreshWindow(); } }); }, null, Timeout.Infinite, true);
+                ClearExitingProcess();
+                if (dormant)
+                {
+                    dormant = false;
+                    tray.Visible = true;
+                    Log.Write("Attached to Grok Bot; tray shown");
+                    ScheduleSelfTrim(5000);
+                }
+                processRegistration = ThreadPool.RegisterWaitForSingleObject(found.ProcessWait, delegate
+                {
+                    Dispatch(delegate
+                    {
+                        if (current == found) SettleBotExit();
+                    });
+                }, null, Timeout.Infinite, true);
                 AddProcessHook(0x8001, 0x8003, found.Pid);
                 AddProcessHook(0x16, 0x16, found.Pid);
             }
             Log.Write(found == null ? "Main window unavailable" : "Main window pid=" + found.Pid + " hwnd=" + BotWindows.Hex(found.Handle));
+            if (settleNow)
+            {
+                SyncDiscoveryHooks();
+                UpdateState();
+                SettleBotExit();
+                return;
+            }
         }
-        if (current == null) monitor.Start(); else monitor.Stop();
+        SyncDiscoveryHooks();
         UpdateState();
     }
     private void AddProcessHook(uint first, uint last, int pid)
@@ -599,6 +977,7 @@ internal sealed class TrayContext : ApplicationContext
     private void UpdateMenu()
     {
         RefreshWindow();
+        SyncLoginMenuItems();
         bool light = true;
         try { using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) light = key == null || Convert.ToInt32(key.GetValue("AppsUseLightTheme", 1)) != 0; } catch { }
         if (themeDirty || renderer.Light != light) { renderer.Light = light; themeDirty = false; }
@@ -624,8 +1003,15 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (Volatile.Read(ref stopped) != 0) return;
         WindowInfo w = current;
+        if (w == null)
+        {
+            if ((evt == 0x8002 || evt == 0x800C) && (objectId != 0 || childId != 0)) return;
+            if ((evt == 3 || evt == 0x8002 || evt == 0x800C) && BotWindows.IsBotWindow(hwnd))
+                Dispatch(RefreshWindow);
+            return;
+        }
         if (evt == 3) { UpdateState(); return; }
-        if (w == null || hwnd != w.Handle) return;
+        if (hwnd != w.Handle) return;
         if (evt == 0x16) { if (settings.Minimize && !bypass) DispatchHide(w, "EVENT_SYSTEM_MINIMIZESTART"); }
         else if (objectId == 0 && childId == 0)
         {
@@ -682,7 +1068,18 @@ internal sealed class TrayContext : ApplicationContext
         if (IsFrontmostApp(w)) Hide(w, "tray toggle"); else ShowKnown(w);
     }
     private void CancelSilent() { pendingSilent = false; startup.Stop(); }
-    private void ShowBot() { CancelSilent(); RefreshWindow(); ShowKnown(current); }
+    private void ShowBot()
+    {
+        CancelSilent();
+        if (dormant)
+        {
+            dormant = false;
+            tray.Visible = true;
+            Log.Write("Woken from dormant watch; tray shown");
+        }
+        RefreshWindow();
+        ShowKnown(current);
+    }
     private void ShowKnown(WindowInfo w)
     {
         if (w == null) { StartBot(); return; }
@@ -693,7 +1090,7 @@ internal sealed class TrayContext : ApplicationContext
     private bool StartBot()
     {
         if (BotLocator.ImagePath == null) { Log.Write("Launch skipped: Grok Bot path unknown"); MessageBox.Show(Strings.BotPathMissing, "GrokTray"); return false; }
-        try { using (Process p = Process.Start(new ProcessStartInfo(BotLocator.ImagePath) { UseShellExecute = true })) { } Log.Write("Launched Grok Bot"); monitor.Start(); return true; }
+        try { using (Process p = Process.Start(new ProcessStartInfo(BotLocator.ImagePath) { UseShellExecute = true })) { } Log.Write("Launched Grok Bot"); return true; }
         catch (Exception ex) { Log.Write("Launch error: " + ex); MessageBox.Show(Strings.LaunchFailed(ex.Message), "GrokTray"); return false; }
     }
     private void Show(WindowInfo w)
@@ -713,13 +1110,63 @@ internal sealed class TrayContext : ApplicationContext
         ScheduleSelfTrim(5000);
         Log.Write("Hide pid=" + w.Pid + " hwnd=" + BotWindows.Hex(w.Handle) + "; " + reason);
     }
-    private void QuitBot()
+    private void RequestExitAll()
     {
-        CancelSilent(); RefreshWindow(); WindowInfo w = current;
-        if (w == null || bypass) return;
-        bypass = true; Show(w); UpdateState(); exitWait.Start();
-        if (!Native.PostMessage(w.Handle, 0x10, IntPtr.Zero, IntPtr.Zero)) { bypass = false; exitWait.Stop(); UpdateState(); Log.Write("WM_CLOSE failed: " + Marshal.GetLastWin32Error()); }
-        else Log.Write("Requested real exit pid=" + w.Pid + "; waiting up to 15s");
+        CancelSilent();
+        RefreshWindow();
+        if (current == null)
+        {
+            Shutdown(false);
+            ExitThread();
+            return;
+        }
+        QuitBot(true);
+    }
+    private void QuitBot(bool exitAll)
+    {
+        CancelSilent();
+        RefreshWindow();
+        WindowInfo w = current;
+        if (w == null)
+        {
+            if (exitAll) { Shutdown(false); ExitThread(); }
+            return;
+        }
+        if (exitAll) exitTrayAfterBot = true;
+        if (bypass) return;
+        bypass = true;
+        UpdateState();
+        revealWait.Start();
+        exitWait.Start();
+        if (!Native.PostMessage(w.Handle, 0x10, IntPtr.Zero, IntPtr.Zero))
+        {
+            int err = Marshal.GetLastWin32Error();
+            revealWait.Stop();
+            exitWait.Stop();
+            bypass = false;
+            bool failedExitAll = exitTrayAfterBot;
+            exitTrayAfterBot = false;
+            UpdateState();
+            Log.Write("WM_CLOSE failed: " + err);
+            RefreshWindow();
+            if (current == null && failedExitAll) { Shutdown(false); ExitThread(); }
+        }
+        else
+        {
+            Log.Write("Requested real exit pid=" + w.Pid + " (exitAll=" + exitTrayAfterBot + "); waiting up to 15s");
+        }
+    }
+    private void RevealBlockingQuitWindow()
+    {
+        WindowInfo w = current;
+        if (!bypass || w == null || !BotWindows.Valid(w)) return;
+        if (!Native.IsWindowVisible(w.Handle) || Native.IsIconic(w.Handle))
+        {
+            Log.Write("Grok Bot still alive 3s after WM_CLOSE; showing window and retrying WM_CLOSE");
+            Show(w);
+            Native.SetForegroundWindow(w.Handle);
+            Native.PostMessage(w.Handle, 0x10, IntPtr.Zero, IntPtr.Zero);
+        }
     }
     private void ArmBotTrim()
     {
@@ -760,8 +1207,8 @@ internal sealed class TrayContext : ApplicationContext
     private static void TrimSelf() { GC.Collect(); GC.WaitForPendingFinalizers(); Native.SetProcessWorkingSetSize(Native.GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1)); }
     private void OnPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) { Dispatch(delegate { themeDirty = true; }); }
     private void OnSessionEnding(object sender, SessionEndingEventArgs e) { RestoreHidden(); }
-    private void OnSessionEnded(object sender, SessionEndedEventArgs e) { Shutdown(); }
-    private void OnApplicationExit(object sender, EventArgs e) { Shutdown(); }
+    private void OnSessionEnded(object sender, SessionEndedEventArgs e) { Shutdown(true); }
+    private void OnApplicationExit(object sender, EventArgs e) { Shutdown(false); }
     private void RestoreHidden()
     {
         lock (hiddenGate)
@@ -777,21 +1224,26 @@ internal sealed class TrayContext : ApplicationContext
     {
         lock (hiddenGate) { bypass = true; RestoreHidden(); }
     }
-    internal void Shutdown()
+    internal void Shutdown(bool restoreHidden)
     {
-        if (dispatcher.InvokeRequired) { EmergencyRestore(); DispatchShutdown(); return; }
+        if (dispatcher.InvokeRequired) { if (restoreHidden) EmergencyRestore(); DispatchShutdown(); return; }
         lock (hiddenGate)
         {
             if (Volatile.Read(ref stopped) != 0) return;
             Volatile.Write(ref stopped, 1);
-            bypass = true; RestoreHidden();
+            bypass = true;
+            if (restoreHidden) RestoreHidden();
+            else hidden.Clear();
         }
-        monitor.Stop(); startup.Stop(); selfTrim.Stop(); botTrim.Stop(); exitWait.Stop();
+        monitor.Stop(); startup.Stop(); selfTrim.Stop(); botTrim.Stop(); revealWait.Stop(); exitWait.Stop();
         if (foregroundHook != IntPtr.Zero) { UnhookWinEventChecked(foregroundHook); foregroundHook = IntPtr.Zero; }
+        foreach (IntPtr hook in discoveryHooks) UnhookWinEventChecked(hook); discoveryHooks.Clear();
         foreach (IntPtr hook in processHooks) UnhookWinEventChecked(hook); processHooks.Clear();
         if (hooks != null) hooks.Stop();
         if (processRegistration != null) { processRegistration.Unregister(null); processRegistration = null; }
+        ClearExitingProcess();
         if (exitRegistration != null) exitRegistration.Unregister(null);
+        if (exitTrayOnlyRegistration != null) exitTrayOnlyRegistration.Unregister(null);
         if (current != null) { current.Dispose(); current = null; }
         Log.Write("Stopped; hooks removed");
     }
@@ -799,12 +1251,13 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
-            Shutdown();
+            Shutdown(false);
             SystemEvents.SessionEnding -= OnSessionEnding; SystemEvents.SessionEnded -= OnSessionEnded;
             SystemEvents.UserPreferenceChanged -= OnPreferenceChanged; Application.ApplicationExit -= OnApplicationExit;
-            monitor.Dispose(); startup.Dispose(); selfTrim.Dispose(); botTrim.Dispose(); exitWait.Dispose();
+            monitor.Dispose(); startup.Dispose(); selfTrim.Dispose(); botTrim.Dispose(); revealWait.Dispose(); exitWait.Dispose();
             if (wakeRegistration != null) wakeRegistration.Unregister(null); if (wake != null) wake.Dispose();
             if (exitRequest != null) exitRequest.Dispose();
+            if (exitTrayOnlyRequest != null) exitTrayOnlyRequest.Dispose();
             tray.Visible = false; tray.Dispose(); menu.Dispose(); dispatcher.Dispose();
             if (renderer != null) renderer.Dispose();
             if (normalFont != null) normalFont.Dispose(); if (boldFont != null) boldFont.Dispose(); if (statusFont != null) statusFont.Dispose();
@@ -976,15 +1429,15 @@ internal sealed class HookThread
         if (Native.HitTest(w.Handle, point, out hit))
         {
             if (settings.Minimize && hit.ToInt64() == 8) { method = "hittest HTMINBUTTON"; return 8; }
-            if (settings.Close && settings.CloseDetect != "geometry" && hit.ToInt64() == 20) { method = "hittest HTCLOSE"; return 20; }
+            if (settings.Close && settings.CloseDetect != CloseDetectMode.Geometry && hit.ToInt64() == 20) { method = "hittest HTCLOSE"; return 20; }
         }
-        if (!settings.Close || settings.CloseDetect == "hittest") return 0;
+        if (!settings.Close || settings.CloseDetect == CloseDetectMode.HitTest) return 0;
         Native.RECT r;
         if (!Native.GetWindowRect(w.Handle, out r)) return 0;
         r = BotWindows.VisibleRect(w.Handle, r);
         double scale = Native.Dpi(w.Handle) / 96.0;
         bool close = point.X >= r.Right - 46 * scale && point.X < r.Right && point.Y >= r.Top && point.Y < r.Top + 51 * scale;
-        if (close) method = "geometry (closeDetect=" + settings.CloseDetect + ")";
+        if (close) method = "geometry (closeDetect=" + Settings.FormatCloseDetect(settings.CloseDetect) + ")";
         return close ? 20 : 0;
     }
     private IntPtr Mouse(int code, IntPtr wp, IntPtr lp)

@@ -18,18 +18,22 @@ $runningHere = @(Get-Process -Name 'GrokTray' -ErrorAction SilentlyContinue | Wh
 if ($runningHere.Count -gt 0 -and (Test-Path -LiteralPath $outputPath)) {
     $bytes = [System.IO.File]::ReadAllBytes($outputPath)
     $oddLength = $bytes.Length - 1 - (($bytes.Length - 1) % 2)
-    $supportsExit = [System.Text.Encoding]::Unicode.GetString($bytes).Contains('GrokTray.Exit') -or
+    $supportsTrayOnlyExit = [System.Text.Encoding]::Unicode.GetString($bytes).Contains('GrokTray.ExitTrayOnly') -or
+        [System.Text.Encoding]::Unicode.GetString($bytes, 1, $oddLength).Contains('GrokTray.ExitTrayOnly')
+    $supportsExit = $supportsTrayOnlyExit -or
+        [System.Text.Encoding]::Unicode.GetString($bytes).Contains('GrokTray.Exit') -or
         [System.Text.Encoding]::Unicode.GetString($bytes, 1, $oddLength).Contains('GrokTray.Exit')
     if (-not $supportsExit) {
         Write-Error 'The running GrokTray.exe predates --exit; exit it from the tray menu (that restores the hidden window), then rebuild.'
         exit 1
     }
-    $exitProcess = Start-Process -FilePath $outputPath -ArgumentList '--exit' -PassThru -Wait
+    $exitArg = if ($supportsTrayOnlyExit) { '--exit-tray-only' } else { '--exit' }
+    $exitProcess = Start-Process -FilePath $outputPath -ArgumentList $exitArg -PassThru -Wait
     if ($exitProcess.ExitCode -eq 2) {
-        Write-Error 'GrokTray did not exit within 5 seconds of --exit.'
+        Write-Error "GrokTray did not exit within timeout of $exitArg."
         exit 1
     }
-    Write-Host "Stopped the running GrokTray via --exit (exit code $($exitProcess.ExitCode))."
+    Write-Host "Stopped the running GrokTray via $exitArg (exit code $($exitProcess.ExitCode))."
 }
 
 function Find-BotExecutable {
