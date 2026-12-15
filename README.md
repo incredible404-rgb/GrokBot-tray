@@ -2,6 +2,15 @@
 
 中文 | [English](README.en.md)
 
+> [!WARNING]
+> **项目已归档，2026 年 12 月 15 日起停止维护。**
+>
+> Windows 版 Grok Bot 已内置系统托盘。打开 **设置 → 通用 → 在系统托盘中显示** 即可使用，无需再安装 GrokTray。
+>
+> 已安装 GrokTray？请先按[卸载步骤](#卸载)关闭自启动，再用 `GrokTray.exe --exit-tray-only` 单独退出旧托盘。官方客户端的关窗行为可能不同。
+
+## GrokTray 历史说明
+
 给 Windows 版 xAI Grok Bot 补上系统托盘：与 Grok Bot 双向伴随启停，关窗或最小化时缩到托盘而不是退出，隐藏久了自动回收内存。外置运行，不改 Grok Bot 的任何文件。
 
 **仅支持 Windows 10 / 11**（需要 .NET Framework 4.8，Windows 10 1903+ 与 Windows 11 自带）。已在 Windows 11 + Grok Bot 1.1.0 环境下验证。界面语言自动跟随系统（中文/英文）。
@@ -105,8 +114,8 @@ GrokTray 采用外置伴侣进程方案，不修改 Grok Bot 安装目录或 `ap
 ## 卸载
 
 1. 在托盘菜单中取消勾选 **随 Grok Bot 自动挂载托盘** 与 **开机静默启动 Grok Bot 到托盘**。
-2. 点击 **退出托盘与 Grok Bot**（或运行 `GrokTray.exe --exit`）。
-3. 删除 GrokTray 程序所在目录。
+2. 在 GrokTray 所在目录打开 PowerShell，运行 `.\GrokTray.exe --exit-tray-only`，保留正在运行的 Grok Bot。若使用的旧版不支持此参数，可在托盘菜单中退出两者，再单独打开 Grok Bot。
+3. 删除解压得到的 GrokTray 程序文件，保留 Grok Bot 安装目录。
 4. （可选）删除 `%APPDATA%\GrokTray\` 配置与日志目录。
 
 ## 免责声明
