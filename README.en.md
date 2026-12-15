@@ -2,15 +2,6 @@
 
 [简体中文](README.md) | English
 
-> [!WARNING]
-> **Archived on December 15, 2026. GrokTray is no longer maintained.**
->
-> Grok Bot for Windows now has a built-in tray icon. Turn on **Settings → General → Show in system tray** in Grok Bot. No separate installation is needed.
->
-> Already using GrokTray? Follow the [uninstall steps](#uninstall) to disable its startup entry, then run `GrokTray.exe --exit-tray-only` to keep Grok Bot running. Closing the window may behave differently in the official app.
-
-## Historical GrokTray documentation
-
 A system tray companion for xAI's Grok Bot on Windows: launches and exits alongside Grok Bot, sends it to the tray on close or minimize instead of quitting, and frees memory while hidden. It runs alongside Grok Bot and never modifies its files.
 
 **Windows 10 / 11 only** (.NET Framework 4.8 required, included with Windows 10 1903+ and Windows 11). Tested on Windows 11 with Grok Bot 1.1.0. UI language automatically matches the system language (English / Chinese).
@@ -114,8 +105,8 @@ GrokTray operates as an external companion process. It does not modify Grok Bot 
 ## Uninstall
 
 1. Open the tray menu and uncheck **Auto-attach tray when Grok Bot starts** and **Start Grok Bot at login (hidden in tray)**.
-2. Open PowerShell in the GrokTray folder and run `.\GrokTray.exe --exit-tray-only` to keep Grok Bot running. If your version lacks this option, exit both apps from the tray menu and reopen Grok Bot on its own.
-3. Delete the extracted GrokTray files. Keep the Grok Bot installation folder.
+2. Click **Exit tray and Grok Bot** (or run `GrokTray.exe --exit`).
+3. Delete the GrokTray program directory.
 4. (Optional) Delete `%APPDATA%\GrokTray\`.
 
 ## Disclaimer
