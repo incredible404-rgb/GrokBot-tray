@@ -71,6 +71,7 @@ closeDetect=auto
 trimAfterMinutes=10
 language=auto
 botPath=
+botArgs=
 ```
 
 - `minimizeToTray`（布尔值）：最小化按钮及快捷键是否隐藏到托盘。默认：`true`。
@@ -80,6 +81,7 @@ botPath=
 - `trimAfterMinutes`（整数）：窗口隐藏后释放 Grok Bot 内存的等待时间（分钟）。设为 `0` 关闭该功能。默认：`10`。
 - `language`（`auto` | `zh` | `en`）：界面语言。默认：`auto`。
 - `botPath`（字符串）：自定义 `Grok Bot.exe` 的绝对路径。留空时按注册表（`HKCU` / `HKLM` 的 `grokbot` shell open 命令）与默认安装路径（`%ProgramFiles%`、`%LOCALAPPDATA%\Programs`）自动探测。
+- `botArgs`（字符串）：GrokTray 拉起 `Grok Bot.exe` 时附加的命令行参数（例如 `--force-renderer-accessibility`，供 UI Automation / 辅助工具读取 Electron 页面）。默认留空。
 
 运行日志记录于 `%APPDATA%\GrokTray\grok-tray.log`（下次写入超过 1 MiB 时自动清空重写）。
 

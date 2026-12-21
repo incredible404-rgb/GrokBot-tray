@@ -232,6 +232,7 @@ internal sealed class Settings
     internal CloseDetectMode CloseDetect = CloseDetectMode.Auto;
     internal int TrimAfterMinutes = 10;
     internal string BotPathOverride = "";
+    internal string BotArgs = "";
     internal UiLanguage Language = UiLanguage.Auto;
     private readonly string path = Path.Combine(Program.DataDir, "settings.ini");
     internal Settings()
@@ -264,6 +265,9 @@ internal sealed class Settings
                         break;
                     case "botPath":
                         if (value.Length > 0) BotPathOverride = value;
+                        break;
+                    case "botArgs":
+                        if (value.Length > 0) BotArgs = value;
                         break;
                     case "minimizeToTray":
                         bool minVal;
@@ -342,7 +346,8 @@ internal sealed class Settings
                 "closeDetect=" + FormatCloseDetect(CloseDetect),
                 "trimAfterMinutes=" + TrimAfterMinutes,
                 "language=" + FormatLanguage(Language),
-                "botPath=" + BotPathOverride }, Encoding.UTF8);
+                "botPath=" + BotPathOverride,
+                "botArgs=" + BotArgs }, Encoding.UTF8);
         }
         catch (Exception ex) { Log.Write("Save settings: " + ex.Message); }
     }
@@ -1090,7 +1095,14 @@ internal sealed class TrayContext : ApplicationContext
     private bool StartBot()
     {
         if (BotLocator.ImagePath == null) { Log.Write("Launch skipped: Grok Bot path unknown"); MessageBox.Show(Strings.BotPathMissing, "GrokTray"); return false; }
-        try { using (Process p = Process.Start(new ProcessStartInfo(BotLocator.ImagePath) { UseShellExecute = true })) { } Log.Write("Launched Grok Bot"); return true; }
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(BotLocator.ImagePath) { UseShellExecute = true };
+            if (!string.IsNullOrEmpty(settings.BotArgs)) psi.Arguments = settings.BotArgs;
+            using (Process p = Process.Start(psi)) { }
+            Log.Write(string.IsNullOrEmpty(settings.BotArgs) ? "Launched Grok Bot" : "Launched Grok Bot with custom botArgs");
+            return true;
+        }
         catch (Exception ex) { Log.Write("Launch error: " + ex); MessageBox.Show(Strings.LaunchFailed(ex.Message), "GrokTray"); return false; }
     }
     private void Show(WindowInfo w)

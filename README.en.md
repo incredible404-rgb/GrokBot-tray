@@ -71,6 +71,7 @@ closeDetect=auto
 trimAfterMinutes=10
 language=auto
 botPath=
+botArgs=
 ```
 
 - `minimizeToTray` (boolean): Intercept minimize button and shortcuts to hide to tray. Default: `true`.
@@ -80,6 +81,7 @@ botPath=
 - `trimAfterMinutes` (integer): Idle minutes hidden before trimming Grok Bot working set. Set to `0` to disable. Default: `10`.
 - `language` (`auto` | `zh` | `en`): Interface language. Default: `auto`.
 - `botPath` (string): Custom absolute path to `Grok Bot.exe`. If left empty, GrokTray automatically detects the installation from registry keys (`HKCU` / `HKLM` `grokbot` shell open command) and standard installation folders (`%ProgramFiles%`, `%LOCALAPPDATA%\Programs`).
+- `botArgs` (string): Extra command-line arguments passed when GrokTray launches `Grok Bot.exe` (for example `--force-renderer-accessibility` for Windows UI Automation / accessibility tools). Empty by default.
 
 Log entries are written to `%APPDATA%\GrokTray\grok-tray.log` (automatically truncated if next write exceeds 1 MiB).
 
