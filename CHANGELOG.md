@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-28
+
+### Added
+- `botArgs` setting: extra command-line arguments for launching Grok Bot.
+- Follows Grok Bot when it moves to a new install folder, without restarting GrokTray.
+- Waits up to 60 seconds and retries when an update has temporarily removed `Grok Bot.exe`, instead of reporting a launch error.
+- Recognizes the main window by its shape when its title no longer starts with `Grok Bot`, and picks one when several match (such as an open chat pop-out) instead of pausing.
+- Notification when Grok Bot is still running 15 seconds after a quit request.
+- Version details in the exe, and a full Grok Bot window list in `--probe`.
+
+### Changed
+- Redesigned tray menu: status header, current memory beside **Free memory**, and all switches under **Settings**. Changing a setting or freeing memory keeps the menu open.
+- The two login switches are now one three-way choice.
+- Menu and tray icon follow each monitor's display scale; high-contrast themes are supported.
+- The menu opens without waiting for the memory reading.
+- GrokTray no longer trims its own memory while an input hook is installed, which could delay mouse input.
+- Automatic close button detection ignores the fixed top-right corner once the window reports its own close button.
+- `settings.ini` keeps comments and unknown keys, and is only rewritten when something changed.
+- The log keeps one previous file (`grok-tray.log.old`) and no longer records every hook change.
+
+### Fixed
+- Menu text could be cut off on the right.
+- The login entry is repaired after the GrokTray folder is moved.
+
 ## [2.0.0] - 2026-11-13
 
 ### Added
